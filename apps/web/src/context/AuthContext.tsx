@@ -54,12 +54,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const login = async (email: string, password: string) => {
-    // If Firebase is configured with API key, authenticate through Firebase Auth as well
+    // If Firebase is configured with API key, attempt Firebase sign-in
     if (isFirebaseConfigured) {
       try {
         await signInWithEmailAndPassword(auth, email, password);
       } catch (fbErr) {
-        console.warn('Firebase direct sign-in fallback:', fbErr);
+        console.warn('Firebase direct sign-in note:', fbErr);
       }
     }
 
@@ -92,24 +92,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithGoogle = async (role: UserRole = UserRole.DOCTOR) => {
-    if (!isFirebaseConfigured) {
-      throw new Error(
-        'Firebase API Key is not yet configured. Please set VITE_FIREBASE_API_KEY in apps/web/.env'
-      );
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
+
+      const userEmail = fbUser.email || `google_${fbUser.uid}@queuesense.com`;
+      const userName = fbUser.displayName || userEmail.split('@')[0] || 'Google User';
+
+      const res = await api.firebaseSync({
+        email: userEmail,
+        name: userName,
+        role,
+      });
+
+      localStorage.setItem('queuesense_token', res.token);
+      setToken(res.token);
+      setUser(res.user);
+    } catch (err: any) {
+      console.error('Google Auth Error:', err);
+      if (err?.code === 'auth/popup-closed-by-user') {
+        throw new Error('Google sign-in popup was closed before completing authentication.');
+      }
+      if (err?.code === 'auth/popup-blocked') {
+        throw new Error('Google sign-in popup was blocked by your browser. Please allow popups for localhost.');
+      }
+      if (err?.code === 'auth/unauthorized-domain') {
+        throw new Error('This domain is not authorized in your Firebase Console. Go to Firebase Console -> Authentication -> Settings -> Authorized domains and add localhost.');
+      }
+      if (err?.code === 'auth/cancelled-popup-request') {
+        throw new Error('Sign-in request was cancelled.');
+      }
+      throw new Error(err?.message || 'Google authentication failed.');
     }
-
-    const result = await signInWithPopup(auth, googleProvider);
-    const fbUser = result.user;
-
-    const res = await api.firebaseSync({
-      email: fbUser.email || `google_${fbUser.uid}@queuesense.com`,
-      name: fbUser.displayName || 'Google User',
-      role,
-    });
-
-    localStorage.setItem('queuesense_token', res.token);
-    setToken(res.token);
-    setUser(res.user);
   };
 
   const logout = () => {

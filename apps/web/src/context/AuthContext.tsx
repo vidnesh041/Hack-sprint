@@ -54,19 +54,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const login = async (email: string, password: string) => {
-    // If Firebase is configured with API key, attempt Firebase sign-in
-    if (isFirebaseConfigured) {
-      try {
-        await signInWithEmailAndPassword(auth, email, password);
-      } catch (fbErr) {
-        console.warn('Firebase direct sign-in note:', fbErr);
-      }
-    }
-
+    // 1. Primary clinical backend authentication
     const res = await api.login({ email, password });
     localStorage.setItem('queuesense_token', res.token);
     setToken(res.token);
     setUser(res.user);
+
+    // 2. Silent Firebase session sync (if available and valid)
+    if (isFirebaseConfigured) {
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (fbErr) {
+        console.info('Firebase auth session note (backend auth active):', fbErr);
+      }
+    }
   };
 
   const register = async (payload: {
@@ -77,18 +78,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     departmentId?: string;
     specialty?: string;
   }) => {
-    if (isFirebaseConfigured) {
-      try {
-        await createUserWithEmailAndPassword(auth, payload.email, payload.password);
-      } catch (fbErr) {
-        console.warn('Firebase registration sync note:', fbErr);
-      }
-    }
-
+    // 1. Primary backend registration in database
     const res = await api.register(payload);
     localStorage.setItem('queuesense_token', res.token);
     setToken(res.token);
     setUser(res.user);
+
+    // 2. Silent Firebase user creation (if available)
+    if (isFirebaseConfigured) {
+      try {
+        await createUserWithEmailAndPassword(auth, payload.email, payload.password);
+      } catch (fbErr) {
+        console.info('Firebase user creation note (backend registered):', fbErr);
+      }
+    }
   };
 
   const loginWithGoogle = async (role: UserRole = UserRole.DOCTOR) => {
@@ -110,6 +113,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.user);
     } catch (err: any) {
       console.error('Google Auth Error:', err);
+      if (err?.code === 'auth/api-key-not-valid') {
+        throw new Error(
+          'Firebase API Key is initializing or restricted in Google Cloud. Please ensure Identity Toolkit API is enabled in your Google Cloud / Firebase console, or use Email/Password sign in below.'
+        );
+      }
       if (err?.code === 'auth/popup-closed-by-user') {
         throw new Error('Google sign-in popup was closed before completing authentication.');
       }
@@ -117,10 +125,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error('Google sign-in popup was blocked by your browser. Please allow popups for localhost.');
       }
       if (err?.code === 'auth/unauthorized-domain') {
-        throw new Error('This domain is not authorized in your Firebase Console. Go to Firebase Console -> Authentication -> Settings -> Authorized domains and add localhost.');
-      }
-      if (err?.code === 'auth/cancelled-popup-request') {
-        throw new Error('Sign-in request was cancelled.');
+        throw new Error('Domain localhost is not authorized. Go to Firebase Console -> Authentication -> Settings -> Authorized domains.');
       }
       throw new Error(err?.message || 'Google authentication failed.');
     }

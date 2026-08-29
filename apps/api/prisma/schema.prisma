@@ -1,0 +1,98 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   // DOCTOR, RECEPTION, ADMIN
+  doctorId     String?  @unique
+  doctor       Doctor?  @relation(fields: [doctorId], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+model Department {
+  id                         String   @id @default(cuid())
+  name                       String   @unique
+  defaultConsultationMinutes Int      @default(15)
+  doctors                    Doctor[]
+  createdAt                  DateTime @default(now())
+}
+
+model Doctor {
+  id           String       @id @default(cuid())
+  name         String
+  specialty    String       @default("General Medicine")
+  departmentId String
+  department   Department   @relation(fields: [departmentId], references: [id])
+  emaMinutes   Float        @default(15.0)
+  updatedAt    DateTime     @updatedAt
+  createdAt    DateTime     @default(now())
+  user         User?
+  queueEntries QueueEntry[]
+  consultations Consultation[]
+}
+
+model Patient {
+  id           String       @id @default(cuid())
+  name         String
+  phone        String?
+  token        String       @unique // Unique secure token for patient mobile link
+  createdAt    DateTime     @default(now())
+  queueEntries QueueEntry[]
+}
+
+model QueueEntry {
+  id            String         @id @default(cuid())
+  patientId     String
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId      String
+  doctor        Doctor         @relation(fields: [doctorId], references: [id])
+  priority      String         @default("ROUTINE") // ROUTINE, URGENT, EMERGENCY
+  status        String         @default("WAITING") // WAITING, IN_PROGRESS, DONE, NO_SHOW
+  position      Int            @default(1)
+  calledAt      DateTime?
+  softFlaggedAt DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  consultations Consultation[]
+
+  @@index([doctorId, status, priority, createdAt])
+  @@index([patientId])
+}
+
+model Consultation {
+  id              String      @id @default(cuid())
+  queueEntryId    String
+  queueEntry      QueueEntry  @relation(fields: [queueEntryId], references: [id], onDelete: Cascade)
+  doctorId        String
+  doctor          Doctor      @relation(fields: [doctorId], references: [id])
+  startedAt       DateTime    @default(now())
+  endedAt         DateTime?
+  durationSeconds Int?
+  createdAt       DateTime    @default(now())
+
+  @@index([queueEntryId])
+  @@index([doctorId])
+}
+
+model AuditEvent {
+  id           String   @id @default(cuid())
+  actorId      String
+  actorRole    String   // DOCTOR, RECEPTION, ADMIN, SYSTEM
+  action       String   // PRIORITY_CHANGED, PATIENT_TRANSFERRED, NO_SHOW_CONFIRMED, etc.
+  targetId     String   // QueueEntryId or PatientId
+  reason       String
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetId])
+  @@index([createdAt])
+}

@@ -1,0 +1,20 @@
+{
+  "name": "queuesense-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run --workspaces build",
+    "test": "npm --workspace=@queuesense/api run test",
+    "dev:api": "npm --workspace=@queuesense/api run dev",
+    "dev:web": "npm --workspace=@queuesense/web run dev",
+    "lint": "npm run --workspaces lint --if-present"
+  },
+  "devDependencies": {
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5"
+  }
+}
